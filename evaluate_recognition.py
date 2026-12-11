@@ -1,10 +1,14 @@
-"""Eksperiment II: prepoznavanje oseb na celotnih testnih fotografijah."""
+"""Prepoznavanje oseb na celotnih fotografijah ali na zaznanih obrazih (--detected)."""
 
+import argparse
 import csv
+import json
 from pathlib import Path
 
 import cv2
 import numpy as np
+
+from detector import detect_faces, load_detector
 
 
 ROOT = Path(__file__).resolve().parent
@@ -41,16 +45,31 @@ def spatial_lbp(image):
     return np.concatenate(cells)
 
 
-def extract_features(images):
+def extract_features(images, detection=None):
     hog = cv2.HOGDescriptor((SIZE, SIZE), (16, 16), (8, 8), (8, 8), 9)
     sift = cv2.SIFT_create()
     grid = [cv2.KeyPoint(x, y, 12, 0) for y in range(8, SIZE, 16) for x in range(8, SIZE, 16)]
     features = {"LBP": [], "HOG": [], "Dense SIFT": []}
-    for idx, _ in images:
+    used = []
+    crop_log = []
+    if detection is not None:
+        cascade = load_detector()
+    for position, (idx, _) in enumerate(images):
         path = DATA / "CelebA-HQ-small" / f"{idx}.jpg"
         image = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
         if image is None:
             raise OSError(f"Slike ni mogoče prebrati: {path}")
+        if detection is not None:
+            boxes = detect_faces(cascade, image, detection["scale_factor"], detection["min_neighbors"])
+            if not len(boxes):
+                crop_log.append((idx, 0, "", "", "", ""))
+                continue
+            # Pri portretu izberemo največjo zaznavo, brez vpogleda v anotacije.
+            x, y, w, h = max((tuple(map(int, box)) for box in boxes),
+                             key=lambda b: (b[2] * b[3], -b[1], -b[0]))
+            crop_log.append((idx, len(boxes), x, y, w, h))
+            image = image[y:y+h, x:x+w]
+        used.append(position)
         image = cv2.resize(image, (SIZE, SIZE), interpolation=cv2.INTER_AREA)
         features["LBP"].append(spatial_lbp(image))
         features["HOG"].append(hog.compute(image).ravel())
@@ -58,7 +77,7 @@ def extract_features(images):
         # RootSIFT: vsak lokalni histogram posebej normaliziramo in korenimo.
         descriptors /= np.maximum(descriptors.sum(axis=1, keepdims=True), 1e-12)
         features["Dense SIFT"].append(np.sqrt(descriptors).ravel())
-    return features
+    return features, np.array(used, dtype=int), crop_log
 
 
 def identification_ranks(vectors, labels):
@@ -67,26 +86,40 @@ def identification_ranks(vectors, labels):
     similarities = vectors @ vectors.T
     np.fill_diagonal(similarities, -np.inf)
     # Osebo predstavlja najbolj podobna druga fotografija te osebe.
-    identities, counts = np.unique(labels, return_counts=True)
-    if np.any(counts < 2):
-        raise ValueError("Vsaka testna oseba potrebuje vsaj dve fotografiji.")
+    identities, inverse, counts = np.unique(labels, return_inverse=True, return_counts=True)
     scores = np.column_stack([similarities[:, labels == identity].max(axis=1) for identity in identities])
     order = np.argsort(-scores, axis=1, kind="stable")
-    return (identities[order] == labels[:, None]).argmax(axis=1) + 1
+    ranks = (identities[order] == labels[:, None]).argmax(axis=1) + 1
+    # Če osebi ostane le poizvedba, njene identitete v galeriji ni.
+    return np.where(counts[inverse] > 1, ranks, np.inf)
 
 
-def main():
+def main(detected=False):
     images = test_images()
     labels = np.array([identity for _, identity in images])
-    features = extract_features(images)
-    output = ROOT / "output" / "whole_images"
+    detection = None
+    if detected:
+        saved = json.loads((ROOT / "output" / "detection.json").read_text())
+        detection = max(saved["train"], key=lambda row: (row["f1"], row["mean_iou"]))
+        print(f"scaleFactor={detection['scale_factor']} minNeighbors={detection['min_neighbors']}", flush=True)
+    features, used, crop_log = extract_features(images, detection)
+    output = ROOT / "output" / ("detected_faces" if detected else "whole_images")
     output.mkdir(parents=True, exist_ok=True)
+    if detected:
+        with (output / "detections.csv").open("w", newline="") as file:
+            writer = csv.writer(file)
+            writer.writerow(["idx", "num_detections", "x", "y", "width", "height"])
+            writer.writerows(crop_log)
+        print(f"Slike z zaznavo: {len(used)}/{len(images)}")
     with (output / "cmc.csv").open("w", newline="") as cmc_file, (output / "metrics.csv").open("w", newline="") as metrics_file:
         cmc, metrics = csv.writer(cmc_file), csv.writer(metrics_file)
         cmc.writerow(["method", "rank", "accuracy"])
         metrics.writerow(["method", "queries", "identities", "rank1_correct", "rank5_correct", "rank1", "rank5"])
         for method, vectors in features.items():
-            ranks = identification_ranks(vectors, labels)
+            # V imenovalcu ostanejo vse poizvedbe, tudi slike brez zaznave.
+            ranks = np.full(len(images), np.inf)
+            if len(used):
+                ranks[used] = identification_ranks(vectors, labels[used])
             identity_count = len(np.unique(labels))
             for rank in range(1, identity_count + 1):
                 cmc.writerow([method, rank, (ranks <= rank).mean()])
@@ -96,4 +129,6 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--detected", action="store_true", help="Uporabi izreze detektorja Viola–Jones.")
+    main(parser.parse_args().detected)

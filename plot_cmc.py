@@ -1,5 +1,6 @@
 """Iz cmc.csv nariše vektorski graf za poročilo (zahteva paket reportlab)."""
 
+import argparse
 import csv
 from pathlib import Path
 
@@ -9,15 +10,16 @@ from reportlab.graphics.shapes import Drawing, Line, String
 from reportlab.lib.colors import HexColor
 
 
-def main():
-    folder = Path(__file__).resolve().parent / "output" / "whole_images"
+def main(detected=False):
+    folder = Path(__file__).resolve().parent / "output" / ("detected_faces" if detected else "whole_images")
     curves = {}
     with (folder / "cmc.csv").open(newline="") as file:
         for row in csv.DictReader(file):
             curves.setdefault(row["method"], []).append((int(row["rank"]), 100 * float(row["accuracy"])))
 
     drawing = Drawing(480, 300)
-    drawing.add(String(52, 276, "Whole-image identification", fontName="Helvetica-Bold", fontSize=15))
+    title = "Identification with Viola-Jones face detection" if detected else "Whole-image identification"
+    drawing.add(String(52, 276, title, fontName="Helvetica-Bold", fontSize=15))
     drawing.add(String(52, 254, "Correct identification (%)", fontSize=10))
     chart = LinePlot()
     chart.x, chart.y, chart.width, chart.height = 52, 56, 400, 186
@@ -41,4 +43,6 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--detected", action="store_true", help="Graf za zaznane obraze.")
+    main(parser.parse_args().detected)
