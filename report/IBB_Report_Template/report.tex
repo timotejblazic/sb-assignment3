@@ -66,7 +66,7 @@ HOG uses 8-by-8 cells, nine orientation bins and 16-by-16 blocks with an eight-p
 \section{Experiments}
 The supplied training split contains 461 photographs of 50 people with 475 annotated boxes. The test split contains 395 photographs of 50 different people with 412 boxes. Detection is scored per annotated face. Identification is scored once per photograph, including images with multiple boxes.
 
-\textit{I. Detection.} Ten parameter combinations were evaluated on the training split. Scale factors 1.05 and 1.10 were tested with neighbor counts 3 and 5. At scale factor 1.10, counts 7, 9, 11 and 13 were then tested, followed by 10 and 12 around the peak. The selection criterion was training F1, the harmonic mean of precision and recall. F1 peaked at 0.9474 with 11 neighbors and fell to 0.9449 at 13.
+\textit{I. Detection.} Training used ten settings: 3 and 5 neighbors at scale factors 1.05 and 1.10, then 7, 9, 11 and 13 at 1.10, followed by 10 and 12. F1 was selected as the optimization criterion because it balances precision and recall while using an IoU threshold of 0.5 to determine correct detections. Training F1 peaked at 0.9474 with 11 neighbors and fell to 0.9449 at 13.
 
 \textit{II. Whole images.} Training and test identities are disjoint, so identification uses a leave-one-image-out gallery within the test split. Each of the 395 photographs serves once as a query against the other 394. Distinct identities are ranked by score. Rank-1 and Rank-5 give the fraction of queries whose correct identity is first or in the first five. The cumulative match characteristic (CMC) gives this fraction at each rank.
 
