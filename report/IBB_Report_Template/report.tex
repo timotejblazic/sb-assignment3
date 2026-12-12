@@ -1,0 +1,132 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+% The preceding line is only needed to identify funding in the first footnote. If that is unneeded, please comment it out.
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{url}
+\usepackage{datetime}
+\usepackage{microtype}
+
+\newdateformat{schoolyear}{%
+  \ifthenelse{\month > 9} % If current month is October or later
+    {\the\year/\the\numexpr\year+1-2000\relax} % Show current year / next year (last two digits)
+    {\the\numexpr\year-1\relax/\the\numexpr\year-2000\relax} % Show previous year / current year (last two digits)
+}
+
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+\usepackage{parskip}
+
+
+
+
+
+\begin{document}
+
+\title{Assignment \#3:\\Face Identification With Viola--Jones Detection}
+
+\author{
+
+\IEEEauthorblockN{Timotej Bla\v{z}i\v{c}}
+\IEEEauthorblockA{\textit{IBB \schoolyear\today, FRI, UL} \\
+    \textit{tb1565@student.uni-lj.si}}
+% \and
+% \IEEEauthorblockN{Second Author}
+% \IEEEauthorblockA{\textit{IBB 22/23, FRI, UL} \\
+%     \textit{your.email@you.use.as.an.email.id}}
+
+}
+
+\maketitle
+
+\section{Introduction}
+Does a face detector help identify the person in a portrait? A crop can remove background texture and place facial features at more consistent positions, but a missed detection leaves the recognizer with no input. This study measures both effects on a CelebA-HQ subset. It evaluates detection first, then compares three image descriptors on whole photographs and on automatically detected faces using the same identification protocol.
+
+\section{Related Work}
+Viola and Jones use an integral image to evaluate rectangle features efficiently and a cascade to reject background windows early~\cite{viola}. For recognition, regional local binary pattern (LBP) histograms encode facial texture~\cite{lbp}. Histograms of oriented gradients (HOG) summarize local edge directions~\cite{hog}. SIFT also describes local gradients~\cite{sift}. Here, sampling SIFT on a regular grid gives each portrait a descriptor of the same length, and RootSIFT normalization compares the local gradient distributions~\cite{rootsift}.
+
+\section{Methodology}
+\subsection{Detection and scoring}
+The OpenCV frontal-face Haar cascade scans a grayscale image at multiple scales. The scale factor sets the spacing between successive scales. The minimum neighbor count controls how much support a candidate window needs from nearby detections. For scoring, each box is clipped to the image. Predicted and annotated boxes are paired greedily in descending order of intersection over union (IoU), the ratio of their intersection area to their union area. Each box can be used once. A pair counts as correct at IoU of at least 0.50. Mean IoU averages the paired overlaps over all annotations, assigning zero to an unmatched annotation.
+
+\subsection{Feature extraction and matching}
+Each whole image or detected crop is resized to 128 by 128 grayscale pixels. LBP compares each pixel to its eight neighbors. In each 16-by-16 cell, nine histogram bins group uniform patterns by the number of set bits. A tenth bin holds all other patterns. The normalized cell histograms are square-rooted and concatenated.
+
+HOG uses 8-by-8 cells, nine orientation bins and 16-by-16 blocks with an eight-pixel stride. Dense SIFT uses an 8-by-8 grid with a 16-pixel stride, a fixed orientation and a keypoint size of 12 pixels. Each SIFT descriptor is L1-normalized and square-rooted before concatenation. For all methods, cosine similarity compares image descriptors. An identity receives the score of its most similar gallery image.
+
+\section{Experiments}
+The supplied training split contains 461 photographs of 50 people with 475 annotated boxes. The test split contains 395 photographs of 50 different people with 412 boxes. Detection is scored per annotated face. Identification is scored once per photograph, including images with multiple boxes.
+
+\textit{I. Detection.} Ten parameter combinations were evaluated on the training split. Scale factors 1.05 and 1.10 were tested with neighbor counts 3 and 5. At scale factor 1.10, counts 7, 9, 11 and 13 were then tested, followed by 10 and 12 around the peak. The selection criterion was training F1, the harmonic mean of precision and recall. F1 peaked at 0.9474 with 11 neighbors and fell to 0.9449 at 13.
+
+\textit{II. Whole images.} Training and test identities are disjoint, so identification uses a leave-one-image-out gallery within the test split. Each of the 395 photographs serves once as a query against the other 394. Distinct identities are ranked by score. Rank-1 and Rank-5 give the fraction of queries whose correct identity is first or in the first five. The cumulative match characteristic (CMC) gives this fraction at each rank.
+
+\textit{III. Detected faces.} The selected cascade is applied to both queries and gallery images. When it returns several boxes, the largest is used without consulting the annotations. A photograph with no detection contributes no gallery descriptor and counts as a failed query at every rank. All recognition percentages therefore use the same denominator of 395.
+
+\section{Results and Discussion}
+\subsection{Results}
+Table~\ref{tab:det} compares the original five-neighbor setting with the selected setting at the same scale factor. Raising the neighbor count removed 25 false positives at the cost of 13 additional missed faces on the test split. Test F1 rose from 0.9162 to 0.9274, while mean IoU fell from 0.671 to 0.647.
+
+\begin{table}[htbp]
+\caption{Detection on 412 test annotations at scale factor 1.10. A true positive requires IoU of at least 0.50.}
+\label{tab:det}\centering
+\begin{tabular}{lrr}
+\hline
+Minimum neighbors & 5 & 11 (selected)\\
+\hline
+True positives & 377 & 364\\
+False positives & 34 & 9\\
+Missed faces & 35 & 48\\
+Precision (\%) & 91.73 & 97.59\\
+Recall (\%) & 91.50 & 88.35\\
+F1 & 0.9162 & 0.9274\\
+Mean IoU & 0.671 & 0.647\\
+\hline
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\caption{Identification accuracy (\%) over all 395 test queries.}
+\label{tab:id}\centering
+\begin{tabular}{lrrrr}
+\hline
+& \multicolumn{2}{c}{Whole image} & \multicolumn{2}{c}{Detected face}\\
+Descriptor & Rank-1 & Rank-5 & Rank-1 & Rank-5\\
+\hline
+LBP & 19.49 & 42.78 & 27.59 & 49.62\\
+HOG & 32.66 & \textbf{59.75} & \textbf{36.71} & 58.48\\
+Dense SIFT & 28.10 & 53.16 & 29.62 & 55.19\\
+\hline
+\end{tabular}
+\end{table}
+
+Cropping improved Rank-1 for every descriptor (Table~\ref{tab:id}). LBP gained the most, from 77 to 109 correct first choices, or 8.10 percentage points. HOG ranked first among the three descriptors on both inputs. Its Rank-1 count increased from 129 to 145, but its Rank-5 count dropped from 236 to 231.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\columnwidth]{figs/cmc_whole.pdf}\\
+\includegraphics[width=\columnwidth]{figs/cmc_faces.pdf}
+\caption{CMC for whole photographs (top) and automatically detected faces (bottom). Each point gives the fraction of all queries identified within the first $k$ distinct identities. Both plots use the same axes.}
+\label{fig:cmc}
+\end{figure}
+
+\subsection{Discussion}
+The detector returned a box on 364 of 395 photographs, including eight photographs with several detections. The remaining 31 queries explain the high-rank gap in Fig.~\ref{fig:cmc}. Whole-image recognition reaches 100\% at rank 50. For detected faces, even a list of all 50 identities can recover at most 364/395 queries (92.15\%).
+
+LBP's gain is consistent with the crop reducing background texture in spatial histograms. The experiment changes both field of view and apparent face size, so it cannot isolate their individual effects. For HOG, cropping yielded 16 more correct first choices, whereas keeping the whole photograph yielded five more correct five-person shortlists.
+
+\section{Conclusion}
+On this test split, HOG on detected faces gave the best first choice (36.71\%), and HOG on whole images gave the best five-person shortlist (59.75\%). Counting missed detections as failed identifications exposes a limit of the full pipeline that an evaluation restricted to successful crops would conceal.
+
+\bibliographystyle{IEEEtran}
+\bibliography{report}
+\end{document}
